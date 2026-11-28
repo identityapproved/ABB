@@ -1,5 +1,10 @@
 # Decisions
 
+## 2026-11-27
+
+- `incusbr0` leaves the firewalld `trusted` zone for its own `incus` zone (dhcp/dns to the host, `abb-incus-out` to the default zone). Reason: `trusted` accepted everything from boxes running untrusted code, including host sshd and forwarding to tailnet peers.
+- Docker is a test bench, not a service host: `docker` zone target ACCEPT -> default, egress only via `abb-docker-out`, `abb-docker-inbound` drops every other zone -> docker ahead of Docker's `docker-forwarding`. "Only through gluetun" stays a per-compose `network_mode` rule; the host cannot enforce it without breaking gluetun's own egress and the tor stack.
+
 ## 2026-10-28
 
 - Merged `testin` (8 commits, 2025-11-10) into main to keep its `wg-vpn` image fixes. They are old and unverified against current main and must be checked before a full or fresh ABB run (see `agents/tasks/active.md`). The `docker/compose/docker-compose.vpn.yml` they edited stays deleted, as main removed docker asset management on 2026-03-07. Container VPN on the VPS currently runs through gluetun.

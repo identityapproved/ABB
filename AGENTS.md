@@ -103,14 +103,15 @@ sudo pacman -Syu --noconfirm
 - Go: `sudo pacman --needed --noconfirm -S go`
 - Ruby & build deps: `sudo pacman --needed --noconfirm -S ruby base-devel`
 - Rust: `sudo pacman --needed --noconfirm -S rustup` then `rustup default stable` for the managed user.
+- ShellCheck: `sudo pacman --needed --noconfirm -S shellcheck` (lints ABB's own modules: `shellcheck -x abb-setup.sh modules/*.sh`).
 - Run `pipx ensurepath` for the managed user; record versions for logs.
 
 ## 8. System Utilities
 - Install (via pacman): `tree`, `tldr` (use the `tealdeer` package), `ripgrep`, `fd`, `zsh`, `bat`, `htop`, `iftop`, `tmux`, `neovim`, `vim`, `curl`, `wget`, `unzip`, `tar`, `firewalld`, `fail2ban`, `zoxide`. VPN packages are not part of utilities.
 - Enable services as appropriate (`firewalld`, `fail2ban`). Avoid duplicates across the curated package list.
 - Install the requested Node manager (`nvm` or `fnm`) for the managed user.
-- With Docker and an active firewalld, add the permanent policy `abb-docker-isolate` (ingress zone `docker`, egress zone `trusted`, target DROP) so containers running untrusted tools cannot reach tailnet peers or Incus containers.
-- When Incus is selected (`modules/incus.sh`, after the container engine): install `incus`, root subuid/subgid ranges, `incus.socket`, `incus-admin` membership, `default` pool (btrfs or dir), `incusbr0` on `10.77.0.1/24` (NAT, no IPv6), default profile devices, `incusbr0` in the firewalld trusted zone, and `ip-forward-no-drop` in Docker's `daemon.json` when Docker is present. Every step is idempotent.
+- With Docker and an active firewalld (`ensure_docker_firewalld`, run after Incus so its zone exists): Docker is a test bench for untrusted tools, not a service host. Tool traffic leaves through gluetun's network namespace (`network_mode: container:<gateway>`) or the tor mesh; the host does not enforce "only via gluetun", the composes do. Policies: `abb-docker-out` (docker -> default zone, ACCEPT, -1), `abb-docker-isolate` (docker -> trusted + incus, DROP, -100), `abb-docker-inbound` (every other zone -> docker, DROP, -100, ahead of Docker's own `docker-forwarding` at -1, so published ports are host-only), and the `docker` zone target ACCEPT -> default (no container access to host services). Docker leaves an existing zone and policy alone, so this survives restarts.
+- When Incus is selected (`modules/incus.sh`, after the container engine): install `incus`, root subuid/subgid ranges, `incus.socket`, `incus-admin` membership, `default` pool (btrfs or dir), `incusbr0` on `10.77.0.1/24` (NAT, no IPv6), default profile devices, `incusbr0` in its own firewalld zone `incus` (services dhcp/dns, intra-zone forward off, the default zone's sshd reject rich rules mirrored so the network-access lockdown check holds; an existing bridge is moved out of `trusted`) plus policy `abb-incus-out` (incus -> default zone, ACCEPT), the `wireguard` kernel module loaded and listed in `/etc/modules-load.d/abb-wireguard.conf` (unprivileged containers cannot load it; wg runs inside the boxes), and `ip-forward-no-drop` in Docker's `daemon.json` when Docker is present. Every step is idempotent. <!-- sanitizer:allow -->
 
 ## 9. VPN
 - VPN support must be opt-in and default to `no`.

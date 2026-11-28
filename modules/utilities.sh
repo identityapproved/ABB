@@ -71,23 +71,40 @@ ensure_node_manager() {
   esac
 }
 
-# Untrusted tools run in Docker; keep containers off the trusted zone (tailnet peers, Incus bridge).
-ensure_docker_isolation() {
-  local policy="abb-docker-isolate"
+# Docker is a test bench for untrusted tools (VPN egress via gluetun's netns, tor mesh), not a
+# service host: internet egress only, nothing to the host/tailnet/Incus, nothing inbound.
+# Docker creates the docker zone (target ACCEPT) and docker-forwarding (ANY -> docker, -1) and
+# leaves both alone once they exist, so the changes below survive Docker restarts.
+ensure_docker_firewalld() {
+  local default_zone inbound="" isolate="trusted" zone
   command_exists firewall-cmd || return 0
-  systemctl is-active --quiet firewalld.service || { log_warn "firewalld inactive; Docker isolation policy not applied."; return 0; }
-  firewall-cmd --permanent --info-policy="${policy}" >/dev/null 2>&1 && { log_info "Docker isolation policy present."; return 0; }
-  if ! firewall-cmd --permanent --get-zones | tr ' ' '\n' | grep -qx docker; then
+  systemctl is-active --quiet firewalld.service || { log_warn "firewalld inactive; Docker firewall policies not applied."; return 0; }
+  if ! fw_zone_exists docker; then
     log_warn "firewalld has no docker zone; restart Docker with firewalld running, then rerun utilities."
     return 1
   fi
-  firewall-cmd --permanent --new-policy="${policy}" >/dev/null &&
-    firewall-cmd --permanent --policy="${policy}" --add-ingress-zone=docker >/dev/null &&
-    firewall-cmd --permanent --policy="${policy}" --add-egress-zone=trusted >/dev/null &&
-    firewall-cmd --permanent --policy="${policy}" --set-target=DROP >/dev/null ||
-    { log_warn "Failed to create firewalld policy ${policy}."; return 1; }
-  firewall-cmd --reload >/dev/null 2>&1 || log_warn "Failed to reload firewalld."
-  log_info "Docker containers can no longer reach the trusted zone (tailscale0, incusbr0)."
+  default_zone="$(fw_default_zone)"
+  if [[ -z "${default_zone}" || "${default_zone}" == "trusted" || "${default_zone}" == "docker" ]]; then
+    log_warn "firewalld default zone is '${default_zone:-unknown}'; Docker firewall policies not applied."
+    return 1
+  fi
+  if fw_zone_exists "${INCUS_FW_ZONE}"; then isolate+=" ${INCUS_FW_ZONE}"; fi
+  while IFS= read -r zone; do
+    if [[ -n "${zone}" && "${zone}" != docker ]]; then inbound+=" ${zone}"; fi
+  done < <(firewall-cmd --permanent --get-zones 2>/dev/null | tr ' ' '\n')
+
+  # Egress first, so gluetun/tor never lose the internet when the zone target changes.
+  ensure_fw_policy abb-docker-out ACCEPT -1 docker "${default_zone}" &&
+    ensure_fw_policy abb-docker-isolate DROP -100 docker "${isolate}" &&
+    ensure_fw_policy abb-docker-inbound DROP -100 "${inbound}" docker ||
+    { log_warn "Failed to create the Docker firewalld policies."; return 1; }
+  if [[ "$(firewall-cmd --permanent --zone=docker --get-target 2>/dev/null)" == "ACCEPT" ]]; then
+    firewall-cmd --permanent --zone=docker --set-target=default >/dev/null ||
+      { log_warn "Failed to set the docker zone target to default."; return 1; }
+    log_info "docker zone target ACCEPT -> default: containers no longer reach host services."
+  fi
+  firewall-cmd --reload >/dev/null 2>&1 || { log_warn "Failed to reload firewalld."; return 1; }
+  log_info "Docker: egress to ${default_zone} only; blocked to ${isolate} and inbound from every other zone."
 }
 
 install_container_engine() {
@@ -137,7 +154,6 @@ install_container_engine() {
         log_warn "Docker CLI or daemon unavailable. Reboot and rerun 'abb-setup.sh utilities' or 'abb-setup.sh all' when ready."
       fi
     fi
-    [[ "${SKIP_DOCKER_TASKS}" == "true" ]] || ensure_docker_isolation || true
     append_installed_tool "docker"
     append_installed_tool "docker-compose"
     append_installed_tool "lazydocker"
@@ -164,6 +180,10 @@ install_system_utilities() {
   ensure_node_manager
   install_container_engine
   install_incus
+  # After Incus, so its zone exists when the Docker policy zone lists are built.
+  if [[ "${CONTAINER_ENGINE}" == "docker" && "${SKIP_DOCKER_TASKS}" != "true" ]]; then
+    ensure_docker_firewalld || true
+  fi
 
   append_installed_tool "firewalld"
   append_installed_tool "fail2ban"

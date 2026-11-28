@@ -31,22 +31,18 @@ write_system_audit_rules() {
 -f 1
 
 # Noise exclusions, deliberately ahead of the always rules below, because the
-# kernel stops at the first match. The bbdata-postgres container healthcheck
-# (runc -> busybox sh -> pg_isready, every 5s) tripped root_action and
-# cred_changes about 290,000 times a day by itself, rotating the entire audit
-# trail away in roughly 36 hours and leaving a two-week absence uncovered.
+# kernel stops at the first match. Container healthchecks (runc -> busybox sh,
+# every few seconds) tripped root_action and cred_changes hundreds of thousands
+# of times a day, rotating the entire audit trail away in roughly 36 hours.
 # Measured 19.10.2026: /runc alone accounted for 225,192 cred_changes records.
-# The cost is that exec inside a container is no longer audited; the healthcheck
-# interval belongs to the container repo, not here, so this is the only lever
-# ABB has over it.
+# The cost is that exec inside a container is no longer audited; healthcheck
+# intervals belong to the container repos, so this is the only lever ABB has.
 -a never,exit -F arch=b64 -F exe=/usr/bin/runc
 -a never,exit -F arch=b32 -F exe=/usr/bin/runc
 -a never,exit -F arch=b64 -F exe=/runc
 -a never,exit -F arch=b32 -F exe=/runc
 -a never,exit -F arch=b64 -F exe=/bin/busybox
 -a never,exit -F arch=b32 -F exe=/bin/busybox
--a never,exit -F arch=b64 -F exe=/usr/local/bin/pg_isready
--a never,exit -F arch=b32 -F exe=/usr/local/bin/pg_isready
 
 # Every syscall rule is paired b64/b32. multilib is enabled on these boxes, so
 # a 32-bit binary reaches the same syscalls through a different table and a

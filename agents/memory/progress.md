@@ -2,6 +2,8 @@
 
 Current focus:
 
+- `fix/bridge-firewall-zones`: run `utilities` on the VPS, verify box and gluetun egress, then merge.
+
 - Land the monitoring/audit hardening and confirm it survives a reboot.
 
 Blocked:
