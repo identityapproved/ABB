@@ -30,3 +30,8 @@
 - Branch `fix/bridge-firewall-zones`: `ensure_incus_firewalld` builds an `incus` zone and moves the bridge out of `trusted`; `ensure_docker_isolation` became `ensure_docker_firewalld` (abb-docker-out/-isolate/-inbound, docker zone target default) and now runs after Incus; `ensure_incus_wireguard_module`; helpers `fw_default_zone`, `fw_zone_exists`, `ensure_fw_policy` in common.sh; verify checks updated.
 - `languages` installs `shellcheck` (pacman); the new firewall code is shellcheck-clean (existing findings untouched).
 - First VPS run of `fix/bridge-firewall-zones` (2026-11-27): incusbr0 moved from trusted to `incus`, docker zone target default, policies in place; second run idempotent; verify clean for firewall.
+
+## 2026-11-28
+
+- `verify` checks `incus-admin` membership and `core.https_address`; bridge subnet literals carry `sanitizer:allow` for the level 3 hook.
+- Merged `fix/bridge-firewall-zones` into main.

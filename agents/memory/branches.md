@@ -3,8 +3,8 @@
 Current branch context:
 
 - main_branch: main
-- active_branch: fix/bridge-firewall-zones
-- last_checked: 2026-11-27
+- active_branch: main
+- last_checked: 2026-11-28
 
 ## Branch registry
 
@@ -37,8 +37,8 @@ Use this list to track branches and their intent/state.
 
 - branch: fix/bridge-firewall-zones
   purpose: incusbr0 in its own firewalld zone instead of trusted; Docker egress-only policies (no host, tailnet, Incus or inbound); wireguard module autoload for wg in Incus containers
-  status: active
-  notes: created 2026-11-27 from main; not yet run on the VPS
+  status: merged
+  notes: created 2026-11-27 from main; verified on the VPS 2026-11-27 (firewall, box wg, gluetun); verify gained incus-admin and Incus API checks; merged into main 2026-11-28
 
 ## Branch workflow notes
 

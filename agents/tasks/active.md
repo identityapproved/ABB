@@ -1,7 +1,5 @@
 # Active
 
-- [ ] `fix/bridge-firewall-zones` on the VPS: `sudo ./abb-setup.sh utilities` twice (second run changes nothing), then `firewall-cmd --get-active-zones`; box egress/DNS works and `10.77.0.1:<ssh port>` is refused from a box; wg comes up inside a box; gluetun-node plus one `*-vpn` tool shows the VPN exit IP; tor mesh still works; `systemctl restart docker` keeps the docker zone target `default`; `sudo ./abb-setup.sh verify` is clean. Then merge. <!-- sanitizer:allow -->
-
 - [ ] Reboot the VPS and verify the new audit ruleset loads: `auditctl -s` shows `enabled 2` and `loginuid_immutable 1 locked`, `auditctl -l` lists the eight `never` rules before the `always` rules.
 - [ ] Check the following evening that `/var/log/audit` now retains days rather than hours, confirming the healthcheck exclusions took effect.
 - [ ] Re-initialise the aide database so `aide --check` stops returning a whole-filesystem diff and becomes usable as an intrusion signal again.
