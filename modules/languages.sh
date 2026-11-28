@@ -8,6 +8,7 @@ LANGUAGE_PACKAGES=(
   ruby
   base-devel
   rustup
+  shellcheck
 )
 
 install_language_runtimes() {
@@ -20,6 +21,7 @@ install_language_runtimes() {
   append_installed_tool "go"
   append_installed_tool "ruby"
   append_installed_tool "rust"
+  append_installed_tool "shellcheck"
 
   if ! run_as_user "pipx ensurepath"; then
     log_warn "pipx ensurepath failed for ${NEW_USER}"

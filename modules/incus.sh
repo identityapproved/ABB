@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 
 readonly INCUS_BRIDGE="incusbr0"
-readonly INCUS_BRIDGE_CIDR="10.77.0.1/24"
+readonly INCUS_BRIDGE_CIDR="10.77.0.1/24"  # sanitizer:allow
 readonly INCUS_POOL="default"
+readonly INCUS_FW_ZONE="incus"
 readonly DOCKER_DAEMON_JSON="/etc/docker/daemon.json"
 
 ensure_incus_idmap() {
@@ -53,14 +54,55 @@ ensure_incus_profile() {
   fi
 }
 
-# Without this, firewalld drops the containers' DHCP and DNS to dnsmasq on the bridge.
+# Boxes run untrusted code: the bridge gets its own zone (DHCP/DNS to the host only) and one
+# policy out to the internet, never the trusted zone (host listeners, tailnet peers).
 ensure_incus_firewalld() {
+  local zone="${INCUS_FW_ZONE}" default_zone current rule
   command_exists firewall-cmd || return 0
-  systemctl is-active --quiet firewalld.service || { log_warn "firewalld inactive; put ${INCUS_BRIDGE} in the trusted zone once it runs."; return 0; }
-  firewall-cmd --permanent --zone=trusted --query-interface="${INCUS_BRIDGE}" >/dev/null 2>&1 && return 0
-  firewall-cmd --permanent --zone=trusted --add-interface="${INCUS_BRIDGE}" >/dev/null 2>&1 || { log_warn "Failed to add ${INCUS_BRIDGE} to the trusted zone."; return 1; }
-  firewall-cmd --reload >/dev/null 2>&1 || log_warn "Failed to reload firewalld."
-  log_info "Added ${INCUS_BRIDGE} to the firewalld trusted zone."
+  systemctl is-active --quiet firewalld.service || { log_warn "firewalld inactive; rerun utilities once it runs (${INCUS_BRIDGE} gets no DHCP/DNS until then)."; return 0; }
+  default_zone="$(fw_default_zone)"
+  if [[ -z "${default_zone}" || "${default_zone}" == "trusted" ]]; then
+    log_warn "firewalld default zone is '${default_zone:-unknown}'; refusing to build the ${zone} zone on it."
+    return 1
+  fi
+
+  if ! fw_zone_exists "${zone}"; then
+    firewall-cmd --permanent --new-zone="${zone}" >/dev/null || { log_warn "Failed to create firewalld zone ${zone}."; return 1; }
+    log_info "Created firewalld zone ${zone}."
+  fi
+  firewall-cmd --permanent --zone="${zone}" --add-service=dhcp >/dev/null 2>&1 || true
+  firewall-cmd --permanent --zone="${zone}" --add-service=dns >/dev/null 2>&1 || true
+  # Docker loads br_netfilter, so box-to-box traffic on the bridge reaches firewalld too.
+  firewall-cmd --permanent --zone="${zone}" --remove-forward >/dev/null 2>&1 || true
+  # Mirror network-access's sshd reject rules so its lockdown check holds for this zone.
+  while IFS= read -r rule; do
+    [[ -n "${rule}" ]] || continue
+    firewall-cmd --permanent --zone="${zone}" --query-rich-rule="${rule}" >/dev/null 2>&1 ||
+      firewall-cmd --permanent --zone="${zone}" --add-rich-rule="${rule}" >/dev/null 2>&1 || true
+  done < <(firewall-cmd --permanent --zone="${default_zone}" --list-rich-rules 2>/dev/null)
+
+  current="$(firewall-cmd --permanent --get-zone-of-interface="${INCUS_BRIDGE}" 2>/dev/null || true)"
+  if [[ "${current}" != "${zone}" ]]; then
+    firewall-cmd --permanent --zone="${zone}" --change-interface="${INCUS_BRIDGE}" >/dev/null ||
+      { log_warn "Failed to move ${INCUS_BRIDGE} into zone ${zone}."; return 1; }
+    log_info "Moved ${INCUS_BRIDGE} from zone '${current:-none}' to ${zone}."
+  fi
+
+  ensure_fw_policy abb-incus-out ACCEPT -1 "${zone}" "${default_zone}" ||
+    { log_warn "Failed to create firewalld policy abb-incus-out."; return 1; }
+  firewall-cmd --reload >/dev/null 2>&1 || { log_warn "Failed to reload firewalld."; return 1; }
+  log_info "${INCUS_BRIDGE}: zone ${zone} (DHCP/DNS to host), abb-incus-out to ${default_zone}."
+}
+
+# Unprivileged boxes cannot load modules; wg inside them (and gluetun's kernel wg) needs it on the host.
+ensure_incus_wireguard_module() {
+  local conf="/etc/modules-load.d/abb-wireguard.conf"
+  modinfo wireguard >/dev/null 2>&1 || { log_info "No wireguard kernel module; boxes fall back to userspace wg if any."; return 0; }
+  modprobe wireguard 2>/dev/null || log_warn "Failed to load the wireguard kernel module."
+  if [[ "$(cat "${conf}" 2>/dev/null)" != "wireguard" ]]; then
+    echo wireguard > "${conf}"
+    log_info "wireguard kernel module loads at boot (${conf})."
+  fi
 }
 
 # Docker sets the iptables FORWARD policy to DROP, which blackholes Incus container traffic.
@@ -106,6 +148,7 @@ install_incus() {
   ensure_incus_network || true
   ensure_incus_profile
   ensure_incus_firewalld || true
+  ensure_incus_wireguard_module
   ensure_docker_forward_no_drop || true
   append_installed_tool "incus"
 }

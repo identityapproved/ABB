@@ -24,3 +24,9 @@
 - Added bubblewrap to `ensure_ai_runtime`.
 - Filed the repo rename/reframe and the documentation set in `agents/tasks/backlog.md`, with the measured project and deployment dates for the README status claim.
 - Noted that the aide database has never been re-initialised since its attribute set changed, so `aide --check` has been returning a whole-filesystem diff (123,825 entries, 43,940 added / 10,827 removed / 66,925 changed) rather than a signal.
+
+## 2026-11-27
+
+- Branch `fix/bridge-firewall-zones`: `ensure_incus_firewalld` builds an `incus` zone and moves the bridge out of `trusted`; `ensure_docker_isolation` became `ensure_docker_firewalld` (abb-docker-out/-isolate/-inbound, docker zone target default) and now runs after Incus; `ensure_incus_wireguard_module`; helpers `fw_default_zone`, `fw_zone_exists`, `ensure_fw_policy` in common.sh; verify checks updated.
+- `languages` installs `shellcheck` (pacman); the new firewall code is shellcheck-clean (existing findings untouched).
+- First VPS run of `fix/bridge-firewall-zones` (2026-11-27): incusbr0 moved from trusted to `incus`, docker zone target default, policies in place; second run idempotent; verify clean for firewall.

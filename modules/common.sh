@@ -19,6 +19,29 @@ log_error() { printf '[%s] ERROR: %s\n' "$(date --iso-8601=seconds)" "$*" >&2; }
 
 command_exists() { command -v "$1" >/dev/null 2>&1; }
 
+# eth0 and a host wg tunnel from the vpn task sit here, so it stands for "the internet".
+fw_default_zone() { firewall-cmd --get-default-zone 2>/dev/null; }
+
+fw_zone_exists() { firewall-cmd --permanent --get-zones 2>/dev/null | tr ' ' '\n' | grep -qx "$1"; }
+
+# Idempotent and converging: creates the policy if missing, adds missing zones, sets priority and target.
+# Usage: ensure_fw_policy NAME TARGET PRIORITY "INGRESS ZONES" "EGRESS ZONES". Caller reloads.
+ensure_fw_policy() {
+  local name="$1" target="$2" priority="$3" ingress="$4" egress="$5" zone
+  firewall-cmd --permanent --info-policy="${name}" >/dev/null 2>&1 ||
+    firewall-cmd --permanent --new-policy="${name}" >/dev/null || return 1
+  for zone in ${ingress}; do
+    firewall-cmd --permanent --policy="${name}" --query-ingress-zone="${zone}" >/dev/null 2>&1 ||
+      firewall-cmd --permanent --policy="${name}" --add-ingress-zone="${zone}" >/dev/null || return 1
+  done
+  for zone in ${egress}; do
+    firewall-cmd --permanent --policy="${name}" --query-egress-zone="${zone}" >/dev/null 2>&1 ||
+      firewall-cmd --permanent --policy="${name}" --add-egress-zone="${zone}" >/dev/null || return 1
+  done
+  firewall-cmd --permanent --policy="${name}" --set-priority="${priority}" >/dev/null &&
+    firewall-cmd --permanent --policy="${name}" --set-target="${target}" >/dev/null
+}
+
 systemd_available() {
   if ! command_exists systemctl; then
     return 1

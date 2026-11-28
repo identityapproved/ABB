@@ -69,8 +69,14 @@ final_verification() {
     log_warn "VPN packages missing despite USE_VPN=true. Re-run 'abb-setup.sh vpn'."
   fi
 
-  if [[ "${CONTAINER_ENGINE}" == "docker" ]] && command_exists firewall-cmd && ! firewall-cmd --permanent --info-policy=abb-docker-isolate >/dev/null 2>&1; then
-    log_warn "firewalld policy abb-docker-isolate missing; Docker containers can reach tailnet peers and Incus."
+  if [[ "${CONTAINER_ENGINE}" == "docker" ]] && command_exists firewall-cmd; then
+    local policy
+    for policy in abb-docker-out abb-docker-isolate abb-docker-inbound; do
+      firewall-cmd --permanent --info-policy="${policy}" >/dev/null 2>&1 ||
+        log_warn "firewalld policy ${policy} missing; rerun 'abb-setup.sh utilities'."
+    done
+    [[ "$(firewall-cmd --permanent --zone=docker --get-target 2>/dev/null)" == "ACCEPT" ]] &&
+      log_warn "docker zone target is ACCEPT; containers can reach every host listener."
   fi
 
   if [[ "${INSTALL_INCUS}" == "true" ]]; then
@@ -79,9 +85,21 @@ final_verification() {
     else
       systemd_available && ! systemctl is-active --quiet incus.socket && log_warn "incus.socket is not active."
       id -nG "${NEW_USER}" | grep -qw incus-admin || log_warn "${NEW_USER} is not in incus-admin."
-      if command_exists firewall-cmd && ! firewall-cmd --permanent --zone=trusted --query-interface="${INCUS_BRIDGE}" >/dev/null 2>&1; then
-        log_warn "${INCUS_BRIDGE} is not in the firewalld trusted zone; containers will get no DHCP/DNS."
+      # incus-admin is root-equivalent: it reaches every container as root.
+      local m member extra=()
+      IFS=, read -ra member <<<"$(getent group incus-admin | cut -d: -f4)"
+      for m in "${member[@]}"; do [[ "${m}" == "${NEW_USER}" ]] || extra+=("${m}"); done
+      ((${#extra[@]} == 0)) || log_warn "incus-admin has members besides ${NEW_USER} (root-equivalent): ${extra[*]}"
+      [[ -z "$(incus config get core.https_address 2>/dev/null)" ]] ||
+        log_warn "Incus API listens on the network (core.https_address); unset it to keep it on the local socket."
+      if command_exists firewall-cmd; then
+        [[ "$(firewall-cmd --permanent --get-zone-of-interface="${INCUS_BRIDGE}" 2>/dev/null)" == "${INCUS_FW_ZONE}" ]] ||
+          log_warn "${INCUS_BRIDGE} is not in firewalld zone ${INCUS_FW_ZONE}; rerun 'abb-setup.sh utilities'."
+        firewall-cmd --permanent --info-policy=abb-incus-out >/dev/null 2>&1 ||
+          log_warn "firewalld policy abb-incus-out missing; containers get no internet."
       fi
+      [[ -d /sys/module/wireguard ]] ||
+        log_warn "wireguard kernel module not loaded; wg inside Incus containers will fail."
     fi
   fi
 

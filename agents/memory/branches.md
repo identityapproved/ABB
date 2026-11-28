@@ -3,8 +3,8 @@
 Current branch context:
 
 - main_branch: main
-- active_branch: main
-- last_checked: 2026-10-28
+- active_branch: fix/bridge-firewall-zones
+- last_checked: 2026-11-27
 
 ## Branch registry
 
@@ -34,6 +34,11 @@ Use this list to track branches and their intent/state.
   purpose: parse OpenSSH 10.x CamelCase `sshd -T` keywords; detect a Tailscale SSH session from tailscale's own lose-ssh refusal (tmux hides the process chain) and schedule the switch with --accept-risk=lose-ssh
   status: merged
   notes: found on the first VPS run 2026-10-28; fast-forwarded into main the same day
+
+- branch: fix/bridge-firewall-zones
+  purpose: incusbr0 in its own firewalld zone instead of trusted; Docker egress-only policies (no host, tailnet, Incus or inbound); wireguard module autoload for wg in Incus containers
+  status: active
+  notes: created 2026-11-27 from main; not yet run on the VPS
 
 ## Branch workflow notes
 
